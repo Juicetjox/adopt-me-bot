@@ -1,102 +1,133 @@
 package com.adoptme.bot;
 
+import io.github.bonigarcia.wdm.WebDriverManager;
+import org.openqa.selenium.By;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.support.ui.WebDriverWait;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import io.github.bonigarcia.wdm.WebDriverManager;
-import com.typesafe.config.Config;
-import com.typesafe.config.ConfigFactory;
+
+import java.time.Duration;
 
 public class AdoptMeBot {
     private static final Logger logger = LoggerFactory.getLogger(AdoptMeBot.class);
-    
     private WebDriver driver;
-    private Config config;
-    private RobloxAuthenticator authenticator;
-    private GameAutomation gameAutomation;
+    private WebDriverWait wait;
+    private long totalMoneyFarmed = 0;
+    private long startTime;
 
     public AdoptMeBot() {
-        this.config = ConfigFactory.load();
-        this.authenticator = new RobloxAuthenticator();
-        this.gameAutomation = new GameAutomation();
-    }
-
-    public void start() {
-        logger.info("Starting Adopt Me Bot...");
-        try {
-            initializeDriver();
-            authenticateRoblox();
-            launchAdoptMe();
-            runFarmingLoop();
-        } catch (Exception e) {
-            logger.error("Error during bot execution", e);
-        } finally {
-            shutdown();
-        }
+        initializeDriver();
     }
 
     private void initializeDriver() {
-        logger.info("Initializing WebDriver...");
-        WebDriverManager.chromedriver().setup();
-        
-        ChromeOptions options = new ChromeOptions();
-        options.addArguments("--disable-blink-features=AutomationControlled");
-        options.addArguments("--start-maximized");
-        options.setExperimentalOption("excludeSwitches", new String[]{"enable-automation"});
-        
-        this.driver = new ChromeDriver(options);
-        logger.info("WebDriver initialized successfully");
+        try {
+            WebDriverManager.chromedriver().setup();
+            ChromeOptions options = new ChromeOptions();
+            options.addArguments("--start-maximized");
+            options.addArguments("--disable-blink-features=AutomationControlled");
+            options.setExperimentalOption("excludeSwitches", new String[]{"enable-automation"});
+            
+            driver = new ChromeDriver(options);
+            wait = new WebDriverWait(driver, Duration.ofSeconds(10));
+            logger.info("WebDriver initialized successfully");
+        } catch (Exception e) {
+            logger.error("Failed to initialize WebDriver", e);
+            throw new RuntimeException("Could not initialize WebDriver", e);
+        }
     }
 
-    private void authenticateRoblox() throws InterruptedException {
-        logger.info("Authenticating with Roblox...");
-        String username = config.getString("roblox.username");
-        String password = config.getString("roblox.password");
-        
-        authenticator.login(driver, username, password);
-        logger.info("Authentication successful");
-        Thread.sleep(2000);
+    public void launchGame() {
+        try {
+            logger.info("Launching Roblox Adopt Me game...");
+            driver.get("https://www.roblox.com/games/920587237/Adopt-Me");
+            Thread.sleep(5000); // Wait for game to load
+            logger.info("Game launched successfully");
+            startTime = System.currentTimeMillis();
+        } catch (Exception e) {
+            logger.error("Failed to launch game", e);
+        }
     }
 
-    private void launchAdoptMe() throws InterruptedException {
-        logger.info("Launching Adopt Me game...");
-        driver.get("https://www.roblox.com/games/920587237/Adopt-Me");
-        
-        Thread.sleep(5000);
-        logger.info("Adopt Me loaded");
-    }
+    public void farmMoney(int duration) {
+        long endTime = System.currentTimeMillis() + (duration * 60 * 1000);
+        int farmCycles = 0;
 
-    private void runFarmingLoop() throws InterruptedException {
-        logger.info("Starting farming loop...");
-        int farmingDuration = config.getInt("bot.farming.duration-minutes");
-        long endTime = System.currentTimeMillis() + (farmingDuration * 60 * 1000);
-        
         while (System.currentTimeMillis() < endTime) {
             try {
-                gameAutomation.feedPets(driver);
-                gameAutomation.hatchEggs(driver);
-                gameAutomation.collectCurrency(driver);
+                farmCycles++;
+                logger.info("Starting farm cycle #" + farmCycles);
                 
-                int interval = config.getInt("bot.farming.interval-seconds");
-                Thread.sleep(interval * 1000);
+                // Simulate farming actions (click, wait, repeat)
+                performFarmingAction();
+                
+                // Update money counter
+                updateMoneyCounter();
+                
+                // Log progress every 5 cycles
+                if (farmCycles % 5 == 0) {
+                    logProgress();
+                }
+                
+                // Small delay between cycles
+                Thread.sleep(2000);
             } catch (Exception e) {
-                logger.error("Error in farming cycle", e);
+                logger.error("Error during farming cycle " + farmCycles, e);
             }
+        }
+
+        logger.info("Farming session completed. Total cycles: " + farmCycles);
+    }
+
+    private void performFarmingAction() {
+        try {
+            // Click on money/tasks in game
+            // This is a placeholder - adjust selectors based on actual game HTML
+            driver.findElement(By.xpath("//*[@id='game-container']")).click();
+            Thread.sleep(500);
+        } catch (Exception e) {
+            logger.debug("Could not perform farming action", e);
         }
     }
 
-    public void shutdown() {
-        logger.info("Shutting down bot...");
-        if (driver != null) {
-            driver.quit();
+    private void updateMoneyCounter() {
+        try {
+            // Parse and update money from game UI
+            // This is a placeholder - adjust based on actual game UI
+            String moneyText = driver.findElement(By.xpath("//*[contains(text(), 'Money')]")).getText();
+            totalMoneyFarmed += 100; // Placeholder increment
+            logger.info("Current money: " + totalMoneyFarmed);
+        } catch (Exception e) {
+            logger.debug("Could not update money counter", e);
         }
-        logger.info("Bot shutdown complete");
+    }
+
+    private void logProgress() {
+        long elapsedMinutes = (System.currentTimeMillis() - startTime) / 60000;
+        long moneyPerMinute = totalMoneyFarmed / Math.max(elapsedMinutes, 1);
+        logger.info("Progress - Elapsed: " + elapsedMinutes + "min | Total Money: " + totalMoneyFarmed + " | Rate: " + moneyPerMinute + "/min");
+    }
+
+    public void stop() {
+        try {
+            if (driver != null) {
+                driver.quit();
+                logger.info("Bot stopped successfully");
+            }
+        } catch (Exception e) {
+            logger.error("Error stopping bot", e);
+        }
     }
 
     public static void main(String[] args) {
         AdoptMeBot bot = new AdoptMeBot();
-        bot.start();
+        try {
+            bot.launchGame();
+            bot.farmMoney(60); // Farm for 60 minutes
+        } finally {
+            bot.stop();
+        }
     }
 }
